@@ -151,6 +151,20 @@ nav button:hover{color:var(--ink);background:#f6f5f2}
   .bul{grid-template-columns:1fr auto;gap:4px 10px}
   .bul .v{grid-column:2}
   .bul .tr{grid-column:1 / -1;margin-bottom:8px}
+  /* tableaux en cartes : une ligne = un bloc, chaque valeur avec son intitulé */
+  table.stackm, table.stackm tbody{display:block;width:100%}
+  table.stackm tr{display:grid;grid-template-columns:1fr 1fr;gap:6px 14px;padding:12px 2px;border-bottom:1px solid var(--line)}
+  table.stackm tr:has(> th){display:none}
+  table.stackm td{border:0;padding:0;text-align:left;white-space:normal;min-width:0}
+  table.stackm td.n{text-align:left}
+  table.stackm td:first-child{grid-column:1 / -1;font-size:15px}
+  table.stackm td[colspan]{grid-column:1 / -1}
+  table.stackm td[data-l]:not(:first-child)::before{content:attr(data-l);display:block;font-size:11.5px;color:var(--muted);margin-bottom:1px}
+  table.stackm td:empty{display:none}
+  table.stackm input[type=number]{width:100%;max-width:160px;text-align:left}
+  table.stackm tr.grp{display:flex;justify-content:space-between;padding:10px 8px;background:#f1efe9;border-radius:8px;margin-top:8px}
+  table.stackm tr.grp td{background:none}
+  table.stackm tr.grp td:first-child{font-size:14px;padding-left:0!important}
   .hero{grid-template-columns:1fr 1fr;gap:8px}
   .hero .kpi{padding:10px 12px}
   .hero .kpi .v{font-size:20px}
@@ -226,7 +240,7 @@ nav button:hover{color:var(--ink);background:#f6f5f2}
   <div class="card">
     <h2 id="fTitle">Charges fixes du mois</h2>
     <p class="hint">Prélèvements confirmés « actifs » (et ceux pas encore confirmés, comptés par prudence), plus tes charges ajoutées à la main. Un montant changé ou une charge arrêtée ici vaut <b>pour ce mois et les suivants</b> ; les mois d'avant ne bougent pas.</p>
-    <table id="bFixed"></table>
+    <table id="bFixed" class="stackm"></table>
     <h3>Ajouter une charge à la main</h3>
     <p class="hint">Pour ce qui ne passe pas en prélèvement mensuel : assurance annuelle lissée, nouvel abonnement, crédit qui démarre…</p>
     <div class="row">
@@ -290,7 +304,7 @@ nav button:hover{color:var(--ink);background:#f6f5f2}
     <h2>Projection sur 6 mois</h2>
     <p class="hint">Le mois affiché et les 5 suivants. L'Amex utilisée un mois est payée le mois d'après ; un acompte est retenu sur le salaire du mois d'après ; les paiements en plusieurs fois s'arrêtent tout seuls. Un mois sans revenu tapé reprend le dernier revenu connu.</p>
     <div id="projSummary"></div>
-    <table id="projTable"></table>
+    <table id="projTable" class="stackm"></table>
   </div>
 </section>
 
@@ -299,7 +313,7 @@ nav button:hover{color:var(--ink);background:#f6f5f2}
   <div class="card">
     <h2>Dettes envers des proches</h2>
     <p class="hint">L'argent que tu dois à des proches. Indique combien tu rembourses chaque mois : c'est compté comme une charge de ce mois-là (et dans la projection). Le reste dû se met à jour tout seul.</p>
-    <table id="debtTable"></table>
+    <table id="debtTable" class="stackm"></table>
     <p class="hint" id="debtHint" style="margin-top:8px"></p>
     <div class="row" style="margin-top:6px">
       <div class="field"><label>À qui ?</label><input id="dName" placeholder="ex. un ami"></div>
@@ -324,7 +338,7 @@ nav button:hover{color:var(--ink);background:#f6f5f2}
   <div class="card">
     <h2>Rembourser un crédit plus tôt</h2>
     <p class="hint">Tes crédits, du plus cher au moins cher. Choisis-en un et teste un remboursement anticipé : une somme d'un coup, un petit plus chaque mois, ou les deux. L'appli calcule la nouvelle date de fin et les intérêts économisés, et compare avec tes autres crédits. Les chiffres sont des estimations à partir de tes relevés : avant de payer, demande au prêteur le montant exact.</p>
-    <table id="loanTable"></table>
+    <table id="loanTable" class="stackm"></table>
     <details style="margin-top:8px"><summary class="hint" style="cursor:pointer">Ajouter un crédit</summary>
       <div class="row" style="margin-top:8px">
         <div class="field"><label>Nom</label><input id="lName" placeholder="ex. Floa – prêt"></div>
@@ -2440,12 +2454,22 @@ function renderOdInfo(){
   $("#odSyncBtn").hidden = !on; $("#odOff").hidden = !on;
   if(document.activeElement !== $("#odClient")) $("#odClient").value = odCfg().clientId || OD_CLIENT_ID_DEFAULT;
 }
+/* intitulés de colonnes recopiés dans chaque case : servent à l'affichage en cartes sur téléphone */
+function labelTables(){
+  document.querySelectorAll("table.stackm").forEach(t=>{
+    const head = t.querySelector("tr");
+    if(!head || !head.querySelector || !head.querySelector("th")) return;
+    const hs = [...head.querySelectorAll("th")].map(th=>th.textContent.trim());
+    t.querySelectorAll("tr").forEach(tr=>{ let i = 0; [...tr.children].forEach(td=>{ if(td.tagName==="TD" && hs[i] && !td.hasAttribute("data-l")) td.setAttribute("data-l", hs[i]); i += +(td.getAttribute("colspan")||1); }); });
+  });
+}
 function renderAll(){
   recompute();
   renderFileBanner(); showSaveState();
   renderMonthBar();
   renderBudget(); renderRecur(); renderAccounts(); renderMonthTx(); renderSpend(); renderHistory(); renderSettings(); renderOdInfo();
   if(document.querySelector("#tab-dash.on")) renderDash();
+  try{ labelTables(); }catch(e){}
   $("#cCtx").textContent = claudePrompt();
 }
 function go(tab){
