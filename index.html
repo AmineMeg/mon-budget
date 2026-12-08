@@ -448,6 +448,7 @@ nav button:hover{color:var(--ink);background:#f6f5f2}
     <h2>Fichier de sauvegarde</h2>
     <p class="hint">Tes données (transactions, choix sur les prélèvements, budgets) sont écrites dans un fichier <b>budget-donnees.json</b>. Range-le dans ce même dossier OneDrive : il est alors sauvegardé et suit tes PC. Une copie de secours est aussi gardée dans le navigateur.</p>
     <div id="fsInfo"></div>
+    <div id="fsMobile"></div>
     <div class="row" style="margin-top:10px">
       <button class="b p" id="fsCreate">Créer le fichier de sauvegarde</button>
       <button class="b" id="fsOpen">Ouvrir un fichier existant</button>
@@ -2213,7 +2214,7 @@ function renderHistory(){
 }
 
 function renderSettings(){
-  $("#fsInfo").innerHTML = !fsSupported ? `<div class="banner warn">Ton navigateur ne permet pas d'écrire dans un fichier. Utilise Edge ou Chrome, ou l'export manuel ci-dessous.</div>`
+  $("#fsInfo").innerHTML = !fsSupported ? ""
     : fileHandle ? `<div class="banner ${fileOk?"info":"warn"}">Fichier : <b>${esc(fileHandle.name)}</b> — ${fileOk?"connecté, chaque modification y est écrite.":"à reconnecter (bouton en haut de page)."}</div>`
     : `<div class="banner warn">Pas encore de fichier de sauvegarde.</div>`;
   $("#fsCreate").disabled = $("#fsOpen").disabled = !fsSupported;
@@ -2428,6 +2429,9 @@ function renderDash(){
 
 function renderOdInfo(){
   const on = odOn(), ok = on && odToken.cached();
+  // sur téléphone (et navigateurs sans accès aux fichiers) : pas de fichier local, la sauvegarde passe par OneDrive
+  $("#fsCreate").hidden = !fsSupported; $("#fsOpen").hidden = !fsSupported;
+  $("#fsMobile").innerHTML = fsSupported ? "" : `<div class="banner info" style="margin-top:8px">Sur cet appareil, pas de fichier local : ${on&&ok?"tes données sont enregistrées dans ton OneDrive (carte « Synchro OneDrive » plus bas).":"connecte ton OneDrive dans la carte « Synchro OneDrive » plus bas pour retrouver tes données."}</div>`;
   $("#odInfo").innerHTML = !odClientId() ? `<p class="hint">Pas encore configuré : il faut d'abord l'identifiant d'application (voir le réglage technique plus bas).</p>`
     : !odCanLogin() ? `<p class="hint">Tu as ouvert le fichier sur ton PC : ici, la sauvegarde passe par le fichier local, que OneDrive synchronise tout seul. La connexion OneDrive se fait depuis la version en ligne (adresse en https).</p>`
     : on ? `<div class="banner ${ok?"info":"warn"}">${ok?"✓ Connecté à OneDrive":"Connexion OneDrive expirée"}${lastSyncedAt?` · dernière synchro de la version du ${new Date(lastSyncedAt).toLocaleString("fr-FR",{dateStyle:"short",timeStyle:"short"})}`:""}</div>`
