@@ -69,6 +69,8 @@ tr.todo td{background:#fffaf2}
 .mapcard{border:1px solid var(--line);border-radius:9px;padding:12px;margin:10px 0}
 .preview{font-size:12.5px;max-height:170px;overflow:auto;margin-top:8px}
 .neg{color:var(--bad)}.pos{color:var(--good)}
+table.tl td,table.tl th{padding:5px 6px}table.tl td:first-child{white-space:nowrap}
+@media (max-width:700px){table.tl{font-size:13px}table.tl td,table.tl th{padding:5px 3px}}
 .chat{display:flex;flex-direction:column;gap:10px;margin-top:12px}
 .msg{padding:10px 14px;border-radius:9px;max-width:100%}
 .msg.u{background:var(--accent-soft);align-self:flex-end}
@@ -228,6 +230,18 @@ nav button:hover{color:var(--ink);background:#f6f5f2}
     <div class="row"><span id="bSaved" class="hint" style="margin:0"></span></div>
   </div>
   <div class="card">
+    <h2 id="tlTitle">Au fil du mois</h2>
+    <p class="hint">Ton compte jour par jour : le salaire, chaque prélèvement à sa date, et le quotidien étalé sur le mois. Pour voir si tu passes dans le rouge avant la fin du mois.</p>
+    <div class="row">
+      <div class="field"><label>Salaire reçu le (jour)</label><input type="number" id="tlPayday" min="1" max="31" step="1"></div>
+      <div class="field" id="tlAcWrap"><label>Acompte versé le (jour)</label><input type="number" id="tlAcDay" min="1" max="31" step="1" placeholder="15"></div>
+    </div>
+    <p class="hint" id="tlPayHint" style="margin:4px 0 8px"></p>
+    <div id="tlWarn"></div>
+    <div class="chart" id="tlChart"></div>
+    <details style="margin-top:10px"><summary>Le détail jour par jour</summary><table id="tlTable" class="tl"></table></details>
+  </div>
+  <div class="card">
     <h2>Enveloppes de vie</h2>
     <p class="hint">Ce que le foyer dépense au quotidien, en dehors des prélèvements. Fixe une cible par enveloppe : elle vaut pour ce mois et les suivants. La moyenne réelle vient de tes relevés, triés par type de commerce.</p>
     <div class="row" id="envHead" style="margin-bottom:10px"></div>
@@ -246,6 +260,7 @@ nav button:hover{color:var(--ink);background:#f6f5f2}
     <div class="row">
       <div class="field"><label>Libellé</label><input id="mName" placeholder="ex. Assurance auto (lissée)"></div>
       <div class="field"><label>Montant mensuel (€)</label><input type="number" id="mAmount" step="0.01" min="0"></div>
+      <div class="field"><label>Jour du prélèvement</label><input type="number" id="mDay" step="1" min="1" max="31" style="width:80px" placeholder="ex. 13"></div>
       <div class="field"><label>Échéance du mois (vide = sans fin)</label><span style="white-space:nowrap">n° <input type="number" id="mNum" step="1" min="1" style="width:60px" placeholder="1"> sur <input type="number" id="mTot" step="1" min="1" style="width:60px" placeholder="4"></span></div>
       <button class="b" id="mAdd">Ajouter</button>
     </div>
@@ -514,14 +529,15 @@ const LS_MONTH = "budget-app-month";
 const LS_FOLD = "budget-app-fold";   // catégories repliées dans les charges fixes
 /* Modèle (version 2)
    transactions[] : opérations importées
-   keys[clé]      : {status, name, amount, instTotal, instStart, byMonth:{"AAAA-MM":{status?, amount?}}}
-   manual[]       : {id, name, amount, from:"AAAA-MM", instTotal, instStart, byMonth:{...}}
-   months[mois]   : {income, acompte, credit, amexUse, saving, extras:[{id,name,amount}]}   ← saisies du budget de ce mois
+   keys[clé]      : {status, name, amount, day?, instTotal, instStart, byMonth:{"AAAA-MM":{status?, amount?}}}
+   manual[]       : {id, name, amount, day?, from:"AAAA-MM", instTotal, instStart, byMonth:{...}}
+                    (day = jour du prélèvement dans le mois ; sans day, deviné depuis les relevés, sinon compté le 1er)
+   months[mois]   : {income, acompte, acompteDay?, credit, amexUse, saving, extras:[{id,name,amount}]}   ← saisies du budget de ce mois
                     (acompte pris en M = retenu sur le salaire de M+1 ; Amex utilisée en M = facture « Remboursement Amex » de M+1)
    env[enveloppe] : {amount, byMonth}  ← cible des enveloppes de vie (unité : voir ENV_DEFS)
    catMap[clé]    : enveloppe choisie à la main pour un commerce
    debts[]        : {id, name, total, due:"AAAA-MM"|null, plan:{"AAAA-MM": montant remboursé ce mois-là}}  ← dettes envers des proches
-   settings.household : {people, level}
+   settings.household : {people, level} ; settings.payday : jour de paie (≥ 20 = reçu fin du mois d'avant)
    budgets[mois]  : photo du budget calculé (Historique), tenue à jour automatiquement
    byMonth : un changement fait en mois M vaut pour M et les mois suivants, jusqu'au prochain changement. */
 const emptyData = () => ({version:2, transactions:[], accounts:{}, keys:{}, manual:[], months:{}, budgets:{}, env:{}, catMap:{}, debts:[], loans:[], settings:{ownNames:"", household:{people:2, level:"serre"}}, updatedAt:null});
@@ -1189,7 +1205,7 @@ function analyze(){
     const lastM = ms[ms.length-1];
     const monthsSpan = months.indexOf(lastM) - months.indexOf(ms[0]) + 1;
     recurring.push({
-      key, label:last.label, account:last.account, kind, ids:debits.map(t=>t.id),
+      key, label:last.label, account:last.account, kind, ids:debits.map(t=>t.id), days:debits.map(t=>+t.date.slice(8,10)),
       lastAmount: round2(-debits.filter(t=>monthOf(t)===lastM).reduce((x,t)=>x+t.amount,0)),
       median: median(debits.map(t=>-t.amount)), count:debits.length, months:ms, lastSeen:lastM,
       gone: lastM < prevMonth(lastMonth) || (lastM < lastMonth && lastDay >= Math.min(+last.date.slice(8,10)+2, 28)),
@@ -1662,6 +1678,97 @@ function currentBudget(month, opts){
     saving, variable:round2(varVal), env, fixed, ended, fixedTotal, afterFixed, rest};
 }
 
+/* ---------- Au fil du mois : le compte jour par jour ---------- */
+function guessDay(days){ const d = (days||[]).slice(-3); return d.length ? Math.round(median(d)) : null; }
+function chargeObj(f){ return f.manual ? data.manual.find(x=>x.id===f.id) : f.key ? data.keys[f.key] : null; }
+function chargeDay(f){
+  const o = chargeObj(f);
+  if(o && +o.day) return {day:+o.day, set:true};
+  if(f.key){ const r = A.recurring.find(r=>r.key===f.key), g = r && guessDay(r.days); if(g) return {day:g, guessed:true}; }
+  return {day:null};
+}
+function payday(){
+  if(+data.settings.payday) return {day:+data.settings.payday, set:true};
+  const inc = data.transactions.filter(t=>t.amount>=1000 && !A.internal.has(t.id)).sort((a,b)=>a.date<b.date?-1:1).slice(-3).map(t=>+t.date.slice(8,10));
+  return inc.length ? {day:Math.round(median(inc)), guessed:true} : {day:null};
+}
+function monthTimeline(b){
+  const N = daysIn(b.month), pd = payday(), early = !pd.day || pd.day >= 20;   // paie après le 20 = argent du mois suivant
+  const clamp = d => Math.min(N, Math.max(early ? 0 : 1, d));
+  const mo = monthData(b.month), ev = [];
+  if(b.income) ev.push({day: early ? 0 : clamp(pd.day), name: b.acompteBack ? `Salaire, moins l'acompte de ${eur0(b.acompteBack)}` : "Salaire", amount: round2(b.income - b.acompteBack), note: early && pd.day ? `reçu le ${pd.day} du mois d'avant` : ""});
+  if(b.acompte) ev.push({day: clamp(+mo.acompteDay || 15), name:"Acompte sur salaire", amount:b.acompte, unsure:!+mo.acompteDay});
+  for(const x of b.extras) ev.push({day: clamp(+x.day || 15), name:x.name, amount:+x.amount, unsure:!+x.day});
+  for(const f of b.fixed){ const cd = chargeDay(f); ev.push({day: cd.day ? clamp(cd.day) : 1, name:f.name, amount:-f.amount, guessed:cd.guessed, unsure:!cd.day, charge:true}); }
+  if(b.saving) ev.push({day:1, name:"Épargne", amount:-b.saving, unsure:true});
+  ev.sort((a,c)=>a.day-c.day || c.amount-a.amount);
+  const amexDaily = round2(Math.min(b.creditUsed, b.variable));           // l'Amex ne paie que des achats, pas les prélèvements
+  const daily = round2((b.variable - amexDaily) / N);
+  let bal = round2(ev.filter(e=>e.day===0).reduce((a,e)=>a+e.amount,0));
+  const start = bal, pts = [], low = {v:Infinity, day:0};
+  let firstNeg = null;
+  for(let d=1; d<=N; d++){
+    bal = round2(bal + ev.filter(e=>e.day===d).reduce((a,e)=>a+e.amount,0) - daily);
+    pts.push(bal);
+    if(bal < low.v){ low.v = bal; low.day = d; }
+    if(bal < -0.5 && firstNeg==null) firstNeg = d;
+  }
+  return {N, ev, pts, start, low, firstNeg, negDays: pts.filter(v=>v < -0.5).length, daily, amexDaily, pd, early,
+    amexOver: b.creditUsed > b.variable + 0.5 ? round2(b.creditUsed - b.variable) : 0,
+    unsure: ev.filter(e=>e.unsure && e.charge).length};
+}
+function renderTimeline(b){
+  const t = monthTimeline(b), mo = monthData(b.month);
+  $("#tlTitle").textContent = `Au fil de ${monthLabel(b.month)}`;
+  const pi = $("#tlPayday"); if(document.activeElement !== pi){ pi.value = t.pd.set ? t.pd.day : ""; pi.placeholder = t.pd.guessed ? `auto : ${t.pd.day}` : "ex. 28"; }
+  $("#tlPayHint").textContent = t.pd.day ? (t.early ? `Le ${t.pd.day} : ton salaire sert au mois suivant, il est déjà là le 1er.` : `Le ${t.pd.day} : ton salaire arrive en cours de mois.`) : "";
+  const ai = $("#tlAcDay"); $("#tlAcWrap").style.display = b.acompte ? "" : "none";
+  if(document.activeElement !== ai) ai.value = mo.acompteDay ?? "";
+  const W = [];
+  if(t.amexOver) W.push(`<div class="banner warn">Tu prévois ${eur0(b.creditUsed)} sur l'Amex, mais seulement ${eur0(b.variable)} de dépenses du quotidien ce mois-ci. L'Amex paie des achats, pas tes prélèvements : les ${eur0(t.amexOver)} de trop ne couvrent rien ici. Monte tes enveloppes de vie si tu vas vraiment dépenser ça.</div>`);
+  if(t.firstNeg){
+    const ac = t.ev.find(e=>e.name==="Acompte sur salaire");
+    W.push(`<div class="banner warn">Ton compte passe sous 0 le <b>${t.firstNeg}</b> et descend jusqu'à <b>${eur0(t.low.v)}</b> le ${t.low.day}${t.negDays>1?` (${t.negDays} jours dans le rouge)`:""}.${ac && ac.day > t.firstNeg ? ` L'acompte arrive le ${ac.day}${ac.unsure?" (jour supposé)":""} : il faudrait l'avoir avant le ${t.firstNeg}.`:""}</div>`);
+  } else if(b.income) W.push(`<div class="banner info">Ton compte ne passe jamais sous 0 ce mois-ci : au plus bas ${eur0(t.low.v)} le ${t.low.day}.</div>`);
+  if(t.unsure) W.push(`<p class="hint">${t.unsure} charge${t.unsure>1?"s":""} sans jour connu, comptée${t.unsure>1?"s":""} le 1er par prudence. Indique le jour dans « Charges fixes du mois ».</p>`);
+  $("#tlWarn").innerHTML = W.join("");
+  // graphe : solde en fin de journée
+  const el = $("#tlChart");
+  if(!b.income){ el.innerHTML = ""; $("#tlTable").innerHTML = ""; return; }
+  const f = chartFrame(el, 220), vals = [t.start, ...t.pts];
+  const tk = niceTicks(Math.min(0, ...vals), Math.max(0, ...vals), 4), lo = tk[0], hi = tk[tk.length-1];
+  const y = v => f.pt + (hi - v) / ((hi - lo) || 1) * (f.H - f.pt - f.pb);
+  const step = (f.W - f.pl - f.pr) / t.N, xc = d => f.pl + step * d;   // d = 0 (début du 1er) … N (fin du dernier jour)
+  let path = `M${xc(0)},${y(t.start)}`;
+  t.pts.forEach((v,i)=>{ path += `L${xc(i+1)},${y(v)}`; });
+  const area = `${path}L${xc(t.N)},${y(0)}L${xc(0)},${y(0)}Z`;
+  let g = yAxis(f, lo, hi, tk, y);
+  [1,5,10,15,20,25,t.N].filter((d,i,a)=>a.indexOf(d)===i).forEach(d=>{ g += `<text x="${xc(d-.5)}" y="${f.H-8}" text-anchor="middle">${d}</text>`; });
+  g += `<clipPath id="tlNeg"><rect x="0" y="${y(0)}" width="${f.W}" height="${Math.max(0, f.H - y(0))}"/></clipPath><clipPath id="tlPos"><rect x="0" y="0" width="${f.W}" height="${y(0)}"/></clipPath>`;
+  g += `<path d="${area}" fill="#257de0" fill-opacity=".12" clip-path="url(#tlPos)"/><path d="${area}" fill="#ec4647" fill-opacity=".18" clip-path="url(#tlNeg)"/>`;
+  g += `<path d="${path}" fill="none" stroke="#257de0" stroke-width="2.5" stroke-linejoin="round" clip-path="url(#tlPos)"/><path d="${path}" fill="none" stroke="#ec4647" stroke-width="2.5" stroke-linejoin="round" clip-path="url(#tlNeg)"/>`;
+  g += `<line x1="${f.pl}" x2="${f.W-f.pr}" y1="${y(0)}" y2="${y(0)}" stroke="#9a9a9a"/>`;
+  for(let d=1; d<=t.N; d++){
+    const big = t.ev.filter(e=>e.day===d && Math.abs(e.amount) >= 100);
+    if(big.length) g += `<circle cx="${xc(d)}" cy="${y(t.pts[d-1])}" r="4" fill="${t.pts[d-1]<0?"#ec4647":"#257de0"}" stroke="#fff" stroke-width="2" pointer-events="none"/>`;
+    const evs = t.ev.filter(e=>e.day===d || (d===1 && e.day===0));
+    const tip = `<b>${d} ${monthLabel(b.month)}</b>${evs.length?`<table>${evs.map(e=>`<tr><td>${esc(e.name)}${e.day===0?" (déjà là)":""}</td><td class="n">${e.amount>0?"+":""}${eur0(e.amount)}</td></tr>`).join("")}</table>`:""}${t.daily?`<div style="opacity:.85">quotidien : −${eur(t.daily)}</div>`:""}<div style="margin-top:4px">Sur le compte le soir : <b>${eur0(t.pts[d-1])}</b></div>`;
+    g += `<g class="col" ${tipAttr(tip)}><rect x="${xc(d-1)}" y="${f.pt}" width="${step}" height="${f.H-f.pt-f.pb}" fill="transparent"/><line class="xh" x1="${xc(d)}" x2="${xc(d)}" y1="${f.pt}" y2="${f.H-f.pb}" stroke="#191919" stroke-dasharray="2 3" pointer-events="none"/></g>`;
+  }
+  el.innerHTML = `<svg viewBox="0 0 ${f.W} ${f.H}" width="100%" height="${f.H}" role="img" aria-label="Solde du compte jour par jour">${g}</svg>`
+    + legendHtml([{name:"Sur le compte le soir", color:"#257de0", line:true}, {name:"Dans le rouge", color:"#ec4647", line:true}])
+    + `<p class="hint" style="margin:6px 0 0">On part de 0 € (sans ce qui reste du mois d'avant). Dépenses du quotidien étalées : ${eur(t.daily)} par jour${t.amexDaily?`, hors ${eur0(t.amexDaily)} payés avec l'Amex`:""}.</p>`;
+  // détail
+  let bal = t.start, rows = "";
+  const dayRows = d => t.ev.filter(e=>e.day===d);
+  if(t.start) rows += dayRows(0).map(e=>`<tr><td>avant le 1er</td><td>${esc(e.name)}${e.note?` <span class="hint" style="margin:0">(${e.note})</span>`:""}</td><td class="n pos">+${eur(e.amount)}</td><td class="n">${eur0(t.start)}</td></tr>`).join("");
+  for(let d=1; d<=t.N; d++){
+    const es = dayRows(d); if(!es.length) continue;
+    rows += es.map((e,i)=>`<tr><td>${d}${e.guessed?' <span class="pill" title="Deviné depuis tes relevés">auto</span>':e.unsure?' <span class="pill new" title="Jour pas connu">?</span>':""}</td><td>${esc(e.name)}</td><td class="n ${e.amount<0?"":"pos"}">${e.amount>0?"+":""}${eur(e.amount)}</td><td class="n ${i===es.length-1&&t.pts[d-1]<0?"neg":""}">${i===es.length-1?eur0(t.pts[d-1]):""}</td></tr>`).join("");
+  }
+  $("#tlTable").innerHTML = `<tr><th>Jour</th><th>Quoi</th><th class="n">Montant</th><th class="n">Le soir</th></tr>` + rows;
+}
+
 function renderBudget(){
   const b = currentBudget();
   const nm = addMonths(b.month, 1);
@@ -1705,13 +1812,14 @@ function renderBudget(){
     : `<input type="number" step="0.01" min="0" style="width:100px" value="${f.amount}" data-famt ${ref(f)}>${f.amtSince?`<div class="hint" style="margin:2px 0 0"><span class="pill chg">depuis ${monthLabel(f.amtSince)}</span>${f.amtSince===b.month?` <button class="b small" data-famtreset ${ref(f)} title="Revenir au montant du mois d'avant">↺</button>`:""}</div>`:""}`;
   const row = (f, depth) => `<tr>
       <td style="padding-left:${8+depth*22}px">${esc(f.name)}</td><td>${f.pending?`<span class="pill new">à confirmer</span>`:f.manual?`<span class="pill">ajoutée à la main</span>`:f.saveRow?`<span class="pill">épargne</span>`:f.loan?`<span class="pill">anticipé</span>`:f.debt?`<span class="pill">dette</span>`:""}</td>
+      <td class="n">${f.debt?"":(cd=>`<input type="number" min="1" max="31" step="1" style="width:56px" value="${cd.set?cd.day:""}" placeholder="${cd.guessed?cd.day:"?"}" title="${cd.guessed?"Deviné depuis tes relevés":"Jour du prélèvement"}" data-fday ${ref(f)}>`)(chargeDay(f))}</td>
       <td class="n">${f.amex||f.debt?"":instInputs(f.inst, f.manual?`data-instman="${f.id}"`:`data-instkey="${esc(f.key)}"`)}</td>
       <td class="n">${amtCell(f)}</td>
       <td class="n" style="white-space:nowrap">${f.amex||f.debt?"":`<button class="b small" data-grp ${ref(f)} title="Ranger dans une catégorie (ex. Crédits/Floa)">📁</button> <button class="b small" data-stop ${ref(f)} title="Ne plus compter cette charge à partir de ${monthLabel(b.month)}">${f.manual?"Retirer":"Arrêter"}</button>`}</td></tr>`;
   const fold = foldSet();
   const sum = list => round2(list.reduce((a,f)=>a+f.amount,0));
   const head = (path, label, list, depth) => `<tr class="grp${depth?" sub":""}" data-fold="${esc(path)}">
-      <td colspan="3" style="padding-left:${8+depth*22}px"><span class="caret">${fold.has(path)?"▸":"▾"}</span><b>${esc(label)}</b> <span class="hint" style="margin:0">· ${list.length} ligne${list.length>1?"s":""}</span></td>
+      <td colspan="4" style="padding-left:${8+depth*22}px"><span class="caret">${fold.has(path)?"▸":"▾"}</span><b>${esc(label)}</b> <span class="hint" style="margin:0">· ${list.length} ligne${list.length>1?"s":""}</span></td>
       <td class="n"><b>${eur(sum(list))}</b></td><td></td></tr>`;
   const plain = [], tree = new Map();
   for(const f of b.fixed){
@@ -1732,14 +1840,17 @@ function renderBudget(){
       if(!fold.has(path)) body += list.map(f=>row(f,2)).join("");
     }
   }
-  $("#bFixed").innerHTML = b.fixed.length ? `<tr><th>Charge</th><th></th><th class="n" title="Pour un paiement en plusieurs fois ou un crédit : quelle échéance tombe ce mois-ci (ex. n° 4 sur 4 = la dernière). Le n° avance tout seul chaque mois ; après la dernière, la charge sort du budget.">Échéance</th><th class="n">Montant</th><th></th></tr>` + body
-      + `<tr><td><b>Total</b></td><td></td><td></td><td class="n"><b>${eur(b.fixedTotal)}</b></td><td></td></tr>`
-      + (b.ended.length ? `<tr><td colspan="5" class="hint">Pas comptés en ${monthLabel(b.month)} : ${b.ended.map(f=>`${esc(f.name)} (${eur(f.amount)}, ${f.stoppedSince?`arrêté depuis ${monthLabel(f.stoppedSince)}`:instLabel(f.inst)}) <button class="b small" data-resume ${ref(f)}>Remettre</button>`).join(" · ")}</td></tr>` : "")
+  $("#bFixed").innerHTML = b.fixed.length ? `<tr><th>Charge</th><th></th><th class="n" title="Jour du mois où ça part de ton compte. En gris : deviné depuis tes relevés.">Jour</th><th class="n" title="Pour un paiement en plusieurs fois ou un crédit : quelle échéance tombe ce mois-ci (ex. n° 4 sur 4 = la dernière). Le n° avance tout seul chaque mois ; après la dernière, la charge sort du budget.">Échéance</th><th class="n">Montant</th><th></th></tr>` + body
+      + `<tr><td><b>Total</b></td><td></td><td></td><td></td><td class="n"><b>${eur(b.fixedTotal)}</b></td><td></td></tr>`
+      + (b.ended.length ? `<tr><td colspan="6" class="hint">Pas comptés en ${monthLabel(b.month)} : ${b.ended.map(f=>`${esc(f.name)} (${eur(f.amount)}, ${f.stoppedSince?`arrêté depuis ${monthLabel(f.stoppedSince)}`:instLabel(f.inst)}) <button class="b small" data-resume ${ref(f)}>Remettre</button>`).join(" · ")}</td></tr>` : "")
     : `<tr><td class="empty">Aucune charge fixe pour ${monthLabel(b.month)}.</td></tr>`;
   const T = $("#bFixed");
   const target = el => el.dataset.man!=null ? {m:data.manual.find(x=>x.id===el.dataset.man)} : {k:el.dataset.key};
   T.querySelectorAll("[data-famt]").forEach(i=>i.onchange=()=>{ const t=target(i), v=i.value===""?null:round2(+i.value);
     if(t.m) setAtMonth(t.m, "amount", v ?? 0, b.month); else data.keys[t.k]=setAtMonth(data.keys[t.k]||{}, "amount", v, b.month);
+    save(); renderAll(); });
+  T.querySelectorAll("[data-fday]").forEach(i=>i.onchange=()=>{ const t=target(i), o = t.m || (data.keys[t.k] = data.keys[t.k] || {});
+    const v = Math.round(+i.value); if(i.value==="" || !(v>=1 && v<=31)) delete o.day; else o.day = v;
     save(); renderAll(); });
   T.querySelectorAll("[data-famtreset]").forEach(x=>x.onclick=()=>{ const t=target(x); clearAtMonth(t.m || data.keys[t.k], "amount", b.month); save(); renderAll(); });
   T.querySelectorAll("[data-stop]").forEach(x=>x.onclick=()=>{ const t=target(x);
@@ -1762,6 +1873,7 @@ function renderBudget(){
     save(); renderAll(); });
   wireInst(T, b.month);
 
+  renderTimeline(b);
   renderEnvelopes(b);
   renderDebts(b);
   renderLoans(b);
@@ -2477,6 +2589,7 @@ function go(tab){
   document.querySelectorAll("section.tab").forEach(s=>s.classList.toggle("on", s.id==="tab-"+tab));
   window.scrollTo(0,0);
   if(tab==="dash") renderDash();
+  if(tab==="budget") renderTimeline(currentBudget());
 }
 
 /* =====================================================================
@@ -2495,8 +2608,9 @@ function claudeContext(){
   L.push(`Revenu prévu : ${eur(b.income)} ; rentrées en plus : ${eur(b.other)}${b.extras.length?` (${b.extras.map(x=>x.name+" "+eur(+x.amount)).join(", ")})`:""} ; acompte pris ce mois : ${eur(b.acompte)} ; acompte du mois d'avant retenu : ${eur(b.acompteBack)} ; épargne visée : ${eur(b.saving)}`);
   L.push(`Charges fixes : ${eur(b.fixedTotal)} ; enveloppes de vie : ${eur(b.variable)} ; reste sans Amex : ${eur(b.rest)}`);
   L.push(`Amex : crédit dispo ${eur(b.credit)} ; utilisée ce mois-ci ${eur(b.creditUsed)}${b.amexPlanned==null?" (auto : ce qui manque)":" (prévu par moi)"} → facture de ${monthLabel(nm)} ; reste après Amex : ${eur(b.restAfterCredit)}`);
+  { const t = monthTimeline(b); L.push(`Au fil du mois (en partant de 0 €, quotidien étalé) : ${t.firstNeg?`compte dans le rouge à partir du ${t.firstNeg}, au plus bas ${eur(t.low.v)} le ${t.low.day}`:`jamais dans le rouge, au plus bas ${eur(t.low.v)} le ${t.low.day}`} ; salaire reçu le ${t.pd.day||"?"}${t.early?" du mois d'avant":""}`); }
   L.push(`\n## Charges fixes de ${monthLabel(b.month)}`);
-  b.fixed.forEach(f=>L.push(`- ${f.name} : ${eur(f.amount)}${f.pending?" (pas encore confirmé)":""}${f.manual?" (ajout manuel)":""}${f.amexFrom?` (facture de l'Amex utilisée en ${monthLabel(f.amexFrom)})`:""}${f.inst?` (échéance ${f.inst.i}/${f.inst.total}, ${instLabel(f.inst)})`:" (sans fin prévue)"}`));
+  b.fixed.forEach(f=>L.push(`- ${f.name} : ${eur(f.amount)}${(cd=>cd.day?` (le ${cd.day}${cd.guessed?", deviné":""})`:"")(chargeDay(f))}${f.pending?" (pas encore confirmé)":""}${f.manual?" (ajout manuel)":""}${f.amexFrom?` (facture de l'Amex utilisée en ${monthLabel(f.amexFrom)})`:""}${f.inst?` (échéance ${f.inst.i}/${f.inst.total}, ${instLabel(f.inst)})`:" (sans fin prévue)"}`));
   if(b.ended.length) L.push(`Pas comptés ce mois-ci : ${b.ended.map(f=>`${f.name} (${f.stoppedSince?"arrêté":instLabel(f.inst)})`).join(", ")}`);
   const refs = refMonths(b.month), real = realByCat(refs), n = refs.length || 1;
   L.push(`\n## Enveloppes de vie : cible de ${monthLabel(b.month)} / moyenne réelle (${refs.map(monthLabel).join(", ")})`);
@@ -2573,12 +2687,15 @@ $("#eAdd").onclick = ()=>{
   mo.extras = (mo.extras||[]).concat([{id:"x"+Date.now(), name:n, amount:round2(a)}]);
   $("#eName").value=""; $("#eAmount").value=""; save(); renderBudget(); renderHistory(); $("#cCtx").textContent = claudePrompt();
 };
+$("#tlPayday").onchange = ()=>{ const v = Math.round(+$("#tlPayday").value); if(v>=1 && v<=31) data.settings.payday = v; else delete data.settings.payday; save(); renderAll(); };
+$("#tlAcDay").onchange = ()=>{ const v = Math.round(+$("#tlAcDay").value), mo = monthDataW(curMonth()); if(v>=1 && v<=31) mo.acompteDay = v; else delete mo.acompteDay; save(); renderAll(); };
 $("#mAdd").onclick = ()=>{
   const n = $("#mName").value.trim(), a = +$("#mAmount").value;
   if(!n || !a){ alert("Indique un libellé et un montant."); return; }
   const item = {id:"m"+Date.now(), name:n, amount:round2(a), from:curMonth()};   // comptée à partir du mois affiché
   if($("#mTot").value!=="") setInst(item, $("#mNum").value, $("#mTot").value, curMonth());
-  data.manual.push(item); $("#mName").value=""; $("#mAmount").value=""; $("#mNum").value=""; $("#mTot").value=""; save(); renderAll();
+  const md = Math.round(+$("#mDay").value); if(md>=1 && md<=31) item.day = md;
+  data.manual.push(item); $("#mDay").value=""; $("#mName").value=""; $("#mAmount").value=""; $("#mNum").value=""; $("#mTot").value=""; save(); renderAll();
 };
 $("#lAdd").onclick = ()=>{
   const n = $("#lName").value.trim(), bal = +$("#lBal").value, rate = +$("#lRate").value, pay = +$("#lPay").value, st = $("#lStart").value || curMonth();
@@ -2601,7 +2718,7 @@ $("#simApply").onclick = ()=>{
 ["#scnLen","#scnLevel"].forEach(x=>$(x).onchange = ()=>renderDash());
 ["#scnPlus","#scnMinus"].forEach(x=>$(x).oninput = ()=>renderDash());
 $("#scnReset").onclick = ()=>{ $("#scnLevel").value = ""; $("#scnPlus").value = ""; $("#scnMinus").value = ""; renderDash(); };
-let rzT = null; window.addEventListener("resize", ()=>{ clearTimeout(rzT); rzT = setTimeout(()=>{ if(document.querySelector("#tab-dash.on")) renderDash(); }, 150); });
+let rzT = null; window.addEventListener("resize", ()=>{ clearTimeout(rzT); rzT = setTimeout(()=>{ if(document.querySelector("#tab-dash.on")) renderDash(); if(document.querySelector("#tab-budget.on")) renderTimeline(currentBudget()); }, 150); });
 $("#simLoan").addEventListener("change", ()=>renderSave(curMonth()));
 $("#svMonthly").oninput = ()=>{ if($("#svMonthly").value) $("#svTarget").value = ""; renderSave(curMonth()); };
 $("#svTarget").oninput = ()=>{ if($("#svTarget").value) $("#svMonthly").value = ""; renderSave(curMonth()); };
