@@ -609,7 +609,7 @@ const LS_FOLD = "budget-app-fold";   // catégories repliées dans les charges f
    keys[clé]      : {status, name, amount, day?, instTotal, instStart, byMonth:{"AAAA-MM":{status?, amount?}}}
    manual[]       : {id, name, amount, day?, from:"AAAA-MM", instTotal, instStart, byMonth:{...}}
                     (day = jour du prélèvement dans le mois ; sans day, deviné depuis les relevés, sinon compté le 1er)
-   months[mois]   : {income, acompte, acompteDay?, credit, amexUse, saving, extras:[{id,name,amount}]}   ← saisies du budget de ce mois
+   months[mois]   : {income, acompte, acompteDay?, credit, amexUse, amexOn?:[noms], saving, extras:[{id,name,amount,day?}]}   ← saisies du budget de ce mois
                     (acompte pris en M = retenu sur le salaire de M+1 ; Amex utilisée en M = facture « Remboursement Amex » de M+1)
    env[enveloppe] : {amount, byMonth}  ← cible des enveloppes de vie (unité : voir ENV_DEFS)
    catMap[clé]    : enveloppe choisie à la main pour un commerce
@@ -1797,7 +1797,10 @@ function monthTimeline(b){
   if(b.income) ev.push({day: early ? 0 : clamp(pd.day), name: b.acompteBack ? `Salaire, moins l'acompte de ${eur0(b.acompteBack)}` : "Salaire", amount: round2(b.income - b.acompteBack), note: early && pd.day ? `reçu le ${pd.day} du mois d'avant` : ""});
   if(b.acompte) ev.push({day: clamp(+mo.acompteDay || 15), name:"Acompte sur salaire", amount:b.acompte, unsure:!+mo.acompteDay});
   for(const x of b.extras) ev.push({day: clamp(+x.day || 15), name:x.name, amount:+x.amount, unsure:!+x.day});
-  for(const f of b.fixed){ const cd = chargeDay(f); ev.push({day: cd.day ? clamp(cd.day) : 1, name:f.name, amount:-f.amount, guessed:cd.guessed, unsure:!cd.day, charge:true}); }
+  // charges de ce mois payées avec l'Amex (months[m].amexOn = noms) : elles ne sortent pas du compte ce mois-ci
+  const on = b.fixed.filter(f=>(mo.amexOn||[]).includes(f.name)), onSum = round2(on.reduce((a,f)=>a+f.amount,0));
+  const onAmex = onSum && b.creditUsed - b.variable >= onSum - 2 ? on : [], fixedOnAmex = onAmex.length ? onSum : 0;
+  for(const f of b.fixed){ if(onAmex.includes(f)) continue; const cd = chargeDay(f); ev.push({day: cd.day ? clamp(cd.day) : 1, name:f.name, amount:-f.amount, guessed:cd.guessed, unsure:!cd.day, charge:true}); }
   if(b.saving) ev.push({day:1, name:"Épargne", amount:-b.saving, unsure:true});
   ev.sort((a,c)=>a.day-c.day || c.amount-a.amount);
   const amexDaily = round2(Math.min(b.creditUsed, b.variable));           // l'Amex ne paie que des achats, pas les prélèvements
@@ -1812,7 +1815,7 @@ function monthTimeline(b){
     if(bal < -0.5 && firstNeg==null) firstNeg = d;
   }
   return {N, ev, pts, start, low, firstNeg, negDays: pts.filter(v=>v < -0.5).length, daily, amexDaily, pd, early,
-    amexOver: b.creditUsed > b.variable + 0.5 ? round2(b.creditUsed - b.variable) : 0,
+    onAmex, amexOver: b.creditUsed > b.variable + fixedOnAmex + 0.5 ? round2(b.creditUsed - b.variable - fixedOnAmex) : 0,
     unsure: ev.filter(e=>e.unsure && e.charge).length};
 }
 function renderTimeline(b){
@@ -1828,6 +1831,7 @@ function renderTimeline(b){
     const ac = t.ev.find(e=>e.name==="Acompte sur salaire");
     W.push(`<div class="banner warn">Ton compte passe sous 0 le <b>${t.firstNeg}</b> et descend jusqu'à <b>${eur0(t.low.v)}</b> le ${t.low.day}${t.negDays>1?` (${t.negDays} jours dans le rouge)`:""}.${ac && ac.day > t.firstNeg ? ` L'acompte arrive le ${ac.day}${ac.unsure?" (jour supposé)":""} : il faudrait l'avoir avant le ${t.firstNeg}.`:""}</div>`);
   } else if(b.income) W.push(`<div class="banner info">Ton compte ne passe jamais sous 0 ce mois-ci : au plus bas ${eur0(t.low.v)} le ${t.low.day}.</div>`);
+  if(t.onAmex.length) W.push(`<p class="hint">Payé avec l'Amex ce mois-ci, donc pas compté ici : ${t.onAmex.map(f=>esc(f.name)).join(", ")}.</p>`);
   if(t.unsure) W.push(`<p class="hint">${t.unsure} charge${t.unsure>1?"s":""} sans jour connu, comptée${t.unsure>1?"s":""} le 1er par prudence. Indique le jour dans « Charges fixes du mois ».</p>`);
   $("#tlWarn").innerHTML = W.join("");
   // graphe : solde en fin de journée
