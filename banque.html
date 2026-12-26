@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer"><meta name="robots" content="noindex">
+<title>Retour de la banque</title>
+<style>body{font:16px/1.5 "Segoe UI",system-ui,sans-serif;max-width:520px;margin:15vh auto;padding:0 20px;color:#222}a{color:#2f5d4d}</style></head>
+<body><h1>Retour de la banque</h1>
+<p id="t">Renvoi vers ton PC…</p><p><a id="a" hidden>Continuer</a></p>
+<script>
+// Ne fait que renvoyer la réponse de la banque vers le script local. Aucune donnée ni clé ici.
+(function(){
+  var q = new URLSearchParams(location.search), t = document.getElementById("t"), a = document.getElementById("a");
+  if(!q.has("code") && !q.has("error")){ t.textContent = "Rien à faire ici : cette page sert seulement après une autorisation bancaire."; return; }
+  a.href = "http://localhost:8765/callback" + location.search; a.hidden = false;
+  t.textContent = "Si rien ne se passe, vérifie que le script de liaison tourne sur ton PC, puis clique sur Continuer.";
+  location.replace(a.href);
+})();
+</script></body></html>
