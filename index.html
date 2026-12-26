@@ -1876,7 +1876,9 @@ function renderBudget(){
   const nm = addMonths(b.month, 1);
   const autoAmex = b.rest < 0 ? round2(Math.min(-b.rest, b.credit)) : 0;   // ce qu'il manque, dans la limite du crédit
   $("#bAmexUse").placeholder = `auto : ${autoAmex}`;
-  $("#bAmexHint").innerHTML = b.creditUsed
+  // facture du mois d'après : si un montant y est saisi (achats + retrait + frais), c'est lui qui compte
+  const nextAmex = currentBudget(nm).fixed.find(f=>f.amex), typedBill = nextAmex && !nextAmex.amexFrom && data.keys[nextAmex.key] && changedAt(data.keys[nextAmex.key], "amount", nm) ? nextAmex.amount : null;
+  $("#bAmexHint").innerHTML = b.creditUsed && typedBill != null ? `→ Facture Amex de ${monthLabel(nm)} : <b>${eur0(typedBill)}</b> au total (montant saisi pour ce mois).` : b.creditUsed
     ? `→ <b>${eur0(b.creditUsed)}</b> à payer sur la facture Amex de ${monthLabel(nm)}${b.amexPlanned==null?" (auto : ce qu'il manque ce mois-ci, dans la limite de ton crédit dispo)":""}.`
     : `Rien sur l'Amex ce mois-ci : pas de facture en ${monthLabel(nm)}.`;
   $("#bAcompteHint").innerHTML = b.acompte ? `→ ${eur0(b.acompte)} retirés de ton salaire de ${monthLabel(nm)}.` : (b.acompteBack ? `Acompte de ${monthLabel(prevMonth(b.month))} : ${eur0(b.acompteBack)} retirés ce mois-ci.` : "");
@@ -1898,7 +1900,7 @@ function renderBudget(){
     <div class="kpi"><div class="l">Reste après charges fixes</div><div class="v">${eur0(b.afterFixed)}</div><div class="l">soit ${eur0(b.afterFixed/days)} / jour</div></div>
     <div class="kpi"><div class="l">Enveloppes de vie${b.saving?" + épargne":""}</div><div class="v">${eur0(b.variable+b.saving)}</div><div class="l">soit ${eur0(b.variable/days)} / jour pour le foyer</div></div>
     <div class="kpi ${b.rest<0?"neg":"main"}"><div class="l">${b.rest<0?"Il manque":"Reste à la fin du mois"}</div><div class="v">${eur0(b.rest)}</div><div class="l">sans toucher à l'Amex</div></div>
-    ${b.creditUsed ? `<div class="kpi ${b.restAfterCredit<0?"neg":""}"><div class="l">En mettant ${eur0(b.creditUsed)} sur l'Amex</div><div class="v">${eur0(b.restAfterCredit)}</div><div class="l">${eur0(b.creditUsed)} à payer en ${monthLabel(nm)}</div></div>` : ""}`;
+    ${b.creditUsed ? `<div class="kpi ${b.restAfterCredit<0?"neg":""}"><div class="l">En mettant ${eur0(b.creditUsed)} sur l'Amex</div><div class="v">${eur0(b.restAfterCredit)}</div><div class="l">${typedBill != null ? `facture de ${eur0(typedBill)}` : `${eur0(b.creditUsed)} à payer`} en ${monthLabel(nm)}</div></div>` : ""}`;
   $("#bExtras").innerHTML = b.extras.length
     ? b.extras.map(x=>`<tr><td>${esc(x.name)}</td><td class="n">${eur(+x.amount)}</td><td class="n"><button class="b small" data-delx="${x.id}">Retirer</button></td></tr>`).join("") + `<tr><td><b>Total</b></td><td class="n"><b>${eur(b.other)}</b></td><td></td></tr>`
     : `<tr><td class="empty">Aucune pour ${monthLabel(b.month)}.</td></tr>`;
