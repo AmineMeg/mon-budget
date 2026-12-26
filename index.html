@@ -1707,7 +1707,12 @@ function chargeDay(f){
 }
 function payday(){
   if(+data.settings.payday) return {day:+data.settings.payday, set:true};
-  const inc = data.transactions.filter(t=>t.amount>=1000 && !A.internal.has(t.id)).sort((a,b)=>a.date<b.date?-1:1).slice(-3).map(t=>+t.date.slice(8,10));
+  // le salaire = la grosse rentrée qui revient sur le plus de mois (pas un virement ponctuel d'un proche)
+  const src = {};
+  for(const t of data.transactions) if(t.amount>=1000 && !A.internal.has(t.id)){ const k = keyOf(t.label); (src[k] = src[k] || []).push(t); }
+  const months = l => new Set(l.map(t=>t.date.slice(0,7))).size, total = l => l.reduce((a,t)=>a+t.amount,0);
+  const pay = Object.values(src).sort((x,y)=>months(y)-months(x) || total(y)-total(x))[0] || [];
+  const inc = pay.sort((a,b)=>a.date<b.date?-1:1).slice(-3).map(t=>+t.date.slice(8,10));
   return inc.length ? {day:Math.round(median(inc)), guessed:true} : {day:null};
 }
 function monthTimeline(b){
