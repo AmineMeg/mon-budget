@@ -199,6 +199,7 @@ nav button:hover{color:var(--ink);background:#f6f5f2}
 </header>
 <main>
 <div id="fileBanner"></div>
+<div id="bankBanner"></div>
 
 <!-- ============ BUDGET ============ -->
 <section class="tab" id="tab-budget">
@@ -404,6 +405,7 @@ nav button:hover{color:var(--ink);background:#f6f5f2}
   </div>
   <div class="card">
     <h2>Relevés déjà importés</h2>
+    <div id="bankInfo"></div>
     <div id="accounts"></div>
   </div>
   <div class="card">
@@ -1129,6 +1131,22 @@ function doImport(){
   pending = [];
   save(); renderAll();
   $("#pending").innerHTML = `<div class="banner info">${added} opération(s) ajoutée(s)${dup?`, ${dup} déjà présente(s) ignorée(s)`:""}. Va dans l'onglet <b>Prélèvements</b> pour confirmer ceux qui sont toujours actifs.</div>`;
+}
+/* synchro bancaire (script du PC) : settings.bankSync = {lbp|n26 : {ok, until, error}} */
+const BANK_NAMES = {lbp:"La Banque Postale", n26:"N26"};
+function renderBankSync(){
+  const bs = (data.settings && data.settings.bankSync) || {}, ids = Object.keys(bs);
+  if(!ids.length){ $("#bankBanner").innerHTML = ""; $("#bankInfo").innerHTML = ""; return; }
+  const day = d => new Date(d + "T12:00:00").toLocaleDateString("fr-FR", {day:"numeric", month:"long", year:"numeric"});
+  const left = b => Math.ceil((new Date(b.until + "T12:00:00") - Date.now()) / 86400000);
+  const nm = id => esc(BANK_NAMES[id] || id);
+  const redo = ids.filter(id => left(bs[id]) <= 14 || bs[id].error === "accord expiré");
+  $("#bankBanner").innerHTML = redo.map(id => `<div class="banner warn">${bs[id].error === "accord expiré" || left(bs[id]) <= 0
+    ? `L'accord avec <b>${nm(id)}</b> a expiré : les nouvelles opérations n'arrivent plus.`
+    : `L'accord avec <b>${nm(id)}</b> se termine le ${day(bs[id].until)}.`} Pour le renouveler, sur ton PC, ouvre le dossier <b>.budget-sync</b> (dans ton dossier utilisateur) et lance « Renouveler ${nm(id)} ».</div>`).join("");
+  $("#bankInfo").innerHTML = `<div class="banner info"><b>Synchro automatique</b> (chaque jour, depuis ton PC) : ` + ids.map(id => {
+    const last = data.transactions.filter(t => id === "lbp" ? t.account === "CCP Banque Postale" : t.account.startsWith("N26 · ")).map(t => t.date).sort().pop();
+    return `${nm(id)} ${bs[id].ok ? "✓" : `⚠ ${esc(bs[id].error || "échec")} au dernier essai`}, dernière opération le ${last ? day(last) : "—"}, accord jusqu'au ${day(bs[id].until)}`; }).join(" ; ") + `.</div>`;
 }
 function renderAccounts(){
   const el = $("#accounts");
@@ -2579,7 +2597,7 @@ function renderAll(){
   recompute();
   renderFileBanner(); showSaveState();
   renderMonthBar();
-  renderBudget(); renderRecur(); renderAccounts(); renderMonthTx(); renderSpend(); renderHistory(); renderSettings(); renderOdInfo();
+  renderBudget(); renderRecur(); renderAccounts(); renderBankSync(); renderMonthTx(); renderSpend(); renderHistory(); renderSettings(); renderOdInfo();
   if(document.querySelector("#tab-dash.on")) renderDash();
   try{ labelTables(); }catch(e){}
   $("#cCtx").textContent = claudePrompt();
